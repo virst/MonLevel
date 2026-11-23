@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Отправляет реальную загрузку CPU с ПК на Arduino по USB-Serial.
+"""Отправляет реальную загрузку CPU и RAM с ПК на Arduino по USB-Serial.
 
 Один и тот же скрипт работает на Windows, Linux и macOS:
-  * psutil считает нагрузку одинаково на всех ОС (100 % = все ядра);
+  * psutil считает нагрузку одинаково на всех ОС (100 % = все ядра, для RAM —
+    как в Диспетчере задач: (total - available) / total);
   * pyserial сам находит порт по VID:PID (COM5, /dev/ttyACM0, /dev/ttyUSB0);
   * весь вывод — ASCII, поэтому кодировка консоли не важна.
 
-Протокол: строка "cpu=<процент>\n" каждые 1/rate секунд.
+Протокол: строка "cpu=<процент> ram=<процент>\n" каждые 1/rate секунд.
+Что из этого показывать на приборе, решает прошивка (define METRIC),
+поэтому при смене метрики скрипт перезапускать не нужно.
 
 Примеры:
     python monitor.py                 # порт ищется автоматически
@@ -106,8 +109,9 @@ def run(port_arg: str, rate: float) -> None:
                 next_t = time.monotonic()
 
                 while True:
-                    value = psutil.cpu_percent(interval=None)
-                    ser.write(f"cpu={value:.1f}\n".encode("ascii"))
+                    cpu = psutil.cpu_percent(interval=None)
+                    ram = psutil.virtual_memory().percent
+                    ser.write(f"cpu={cpu:.1f} ram={ram:.1f}\n".encode("ascii"))
 
                     next_t += 1.0 / rate
                     delay = next_t - time.monotonic()
@@ -122,7 +126,7 @@ def run(port_arg: str, rate: float) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Stream real CPU load from this PC to an Arduino gauge."
+        description="Stream real CPU and RAM load from this PC to an Arduino gauge."
     )
     parser.add_argument(
         "--port",

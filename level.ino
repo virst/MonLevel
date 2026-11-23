@@ -1,9 +1,15 @@
 /**************************************************************************
-   Прибор «загрузка CPU»: значение приходит с ПК по USB-Serial.
+   Прибор-монитор ПК: показывает загрузку процессора ИЛИ оперативной памяти.
 
-   Протокол: одна строка на значение, например "cpu=42.3\n"
-   (годится и просто "42.3\n"). Как посчитать нагрузку — забота
-   host/monitor.py; скетч ничего не знает про ОС и про то, откуда число.
+   Что именно показывать, выбирается при компиляции константой METRIC
+   ниже. Одновременный показ двух величин и переключение на ходу
+   не поддерживаются: для другой метрики нужно поменять METRIC и
+   перепрошить плату.
+
+   Значение приходит с ПК по USB-Serial одной строкой с несколькими полями:
+       cpu=42.3 ram=61.2\n
+   Прошивка берёт из строки то поле, которое выбрано в METRIC. Как считать
+   эти проценты — забота host/monitor.py; скетч ничего не знает про ОС.
 
    Вся отрисовка — в Gauge.h.
  **************************************************************************/
@@ -23,7 +29,23 @@
 
 #define LINK_BAUD       115200
 #define LINK_TIMEOUT_MS 2500  // столько ждём данные, прежде чем считать связь потерянной
-#define RX_LINE_MAX     24    // максимум символов в одной строке
+#define RX_LINE_MAX     32    // максимум символов в одной строке
+
+// ---- Что показываем на приборе ------------------------------------------
+#define METRIC_CPU 0
+#define METRIC_RAM 1
+
+#define METRIC METRIC_RAM  // METRIC_CPU или METRIC_RAM — и перепрошить
+
+#if METRIC == METRIC_CPU
+#define METRIC_KEY   "cpu"
+#define METRIC_LABEL "CPU"
+#elif METRIC == METRIC_RAM
+#define METRIC_KEY   "ram"
+#define METRIC_LABEL "RAM"
+#else
+#error "METRIC must be METRIC_CPU or METRIC_RAM"
+#endif
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 Gauge gauge(display);
@@ -37,21 +59,51 @@ char rxLine[RX_LINE_MAX];
 uint8_t rxLen = 0;
 bool rxOverflow = false;
 
+// Разбирает строку из полей "ключ=значение", разделённых пробелами,
+// запятыми или точками с запятой: "cpu=42.3 ram=61.2".
+// Берём только поле выбранной метрики; строку без ключей ("42.3")
+// тоже принимаем — как значение выбранной метрики.
 void handleLine(char* s) {
-  // Поддерживаем "cpu=42.3" и просто "42.3".
-  char* eq = strchr(s, '=');
-  const char* num = (eq != nullptr) ? eq + 1 : s;
+  bool gotValue = false;
+  char* p = s;
 
-  char* end = nullptr;
-  float v = strtod(num, &end);
-  if (end == num) return;  // не число — игнорируем строку
+  while (*p != '\0') {
+    while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';') p++;
+    if (*p == '\0') break;
 
-  if (v < 0.0f) v = 0.0f;
-  if (v > 100.0f) v = 100.0f;
+    char* tok = p;
+    while (*p != '\0' && *p != ' ' && *p != '\t' && *p != ',' && *p != ';') p++;
+    char saved = *p;
+    *p = '\0';
 
-  target = v;
-  lastRx = millis();
-  linkOk = true;
+    char* eq = strchr(tok, '=');
+    const char* num = tok;
+    const char* key = nullptr;
+    if (eq != nullptr) {
+      *eq = '\0';
+      key = tok;
+      num = eq + 1;
+    }
+
+    if (key == nullptr || strcmp(key, METRIC_KEY) == 0) {
+      char* end = nullptr;
+      float v = strtod(num, &end);
+      if (end != num) {  // иначе это не число — поле игнорируем
+        if (v < 0.0f) v = 0.0f;
+        if (v > 100.0f) v = 100.0f;
+        target = v;
+        gotValue = true;
+      }
+    }
+
+    if (saved == '\0') break;
+    p++;  // переступили через разделитель, который только что обнулили
+  }
+
+  if (gotValue) {
+    lastRx = millis();
+    linkOk = true;
+  }
 }
 
 void pollSerial() {
@@ -99,7 +151,7 @@ void setup() {
   gauge.setLinearScale(0, 100, 20);  // 0..100 %, подписи через 20
   gauge.setMinorTicks(3);            // мелкие риски через 5 %
   gauge.setRedZone(80, 100);         // красная зона от 80 %
-  gauge.setLabel("CPU", 2);
+  gauge.setLabel(METRIC_LABEL, 2);
 
   display.clearDisplay();
   gauge.draw();
