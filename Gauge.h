@@ -27,7 +27,8 @@
 
 class Gauge {
  public:
-  static const uint8_t MAX_MARKS = 16;
+  // 8, а не 16: каждый Mark — 10 Б SRAM на AVR, а шкалам проекта хватает 7.
+  static const uint8_t MAX_MARKS = 8;
 
   // Одна риска шкалы.
   struct Mark {

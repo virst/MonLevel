@@ -7,9 +7,9 @@
   * pyserial сам находит порт по VID:PID (COM5, /dev/ttyACM0, /dev/ttyUSB0);
   * весь вывод — ASCII, поэтому кодировка консоли не важна.
 
-Протокол: строка "cpu=<процент> ram=<процент>\n" каждые 1/rate секунд.
-Что из этого показывать на приборе, решает прошивка (define METRIC),
-поэтому при смене метрики скрипт перезапускать не нужно.
+Протокол: строка "cpu=<процент> ram=<процент> ram_total=<ГиБ>\n"
+каждые 1/rate секунд. Прошивка показывает CPU и RAM одновременно
+на двух экранах, поэтому скрипт перезапускать не нужно.
 
 Примеры:
     python monitor.py                 # порт ищется автоматически
@@ -89,6 +89,7 @@ def port_help() -> str:
 
 def run(port_arg: str, rate: float) -> None:
     psutil.cpu_percent(interval=None)  # прогрев: первый вызов всегда 0.0
+    ram_total_gb = psutil.virtual_memory().total / (1024 ** 3)
 
     if port_arg != "auto":
         log(f"port: {port_arg}")
@@ -111,7 +112,8 @@ def run(port_arg: str, rate: float) -> None:
                 while True:
                     cpu = psutil.cpu_percent(interval=None)
                     ram = psutil.virtual_memory().percent
-                    ser.write(f"cpu={cpu:.1f} ram={ram:.1f}\n".encode("ascii"))
+                    line = f"cpu={cpu:.1f} ram={ram:.1f} ram_total={ram_total_gb:.1f}\n"
+                    ser.write(line.encode("ascii"))
 
                     next_t += 1.0 / rate
                     delay = next_t - time.monotonic()
